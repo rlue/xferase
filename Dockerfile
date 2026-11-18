@@ -2,6 +2,9 @@
 FROM ruby:3.4-alpine
 MAINTAINER Ryan Lue <hello@ryanlue.com>
 
+ARG VERSION
+RUN [ -z "$VERSION" ] && echo "ERROR: --build-arg VERSION=<version> required"
+
 RUN apk add --no-cache --update \
     build-base \
     exiftool \
@@ -12,6 +15,6 @@ RUN apk add --no-cache --update \
     optipng \
     tzdata
 
-RUN gem install xferase --version 0.1.13
+RUN gem install xferase --version "$VERSION"
 
 ENTRYPOINT xferase --inbox "$INBOX" --library "$LIBRARY" --library-web "$LIBRARY_WEB"
