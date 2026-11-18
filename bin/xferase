@@ -16,7 +16,12 @@ Photein.logger = Xferase.logger
 
 ENV['MEDIAINFO_XML_PARSER'] ||= 'nokogiri'
 
-FORMAT_GROUPS = [%w(.jpg .dng), %w(.heic), %w(.mov .mp4), %w(.png)]
+# Every extension photein can write to a library (it normalizes .jpeg to .jpg).
+# Deleting one file deletes the rest of its group, in both libraries.
+# .heic shares the JPEG group because its web copy is a .jpg.
+# (Caveat: photein resolves name collisions per extension, so a HEIC and a JPEG
+# taken in the same second get the same name and will delete each other.)
+FORMAT_GROUPS = [%w(.jpg .dng .raf .heic), %w(.mov .mp4), %w(.mkv), %w(.webm), %w(.png)]
 
 # Setup ------------------------------------------------------------------------
 require 'debouncer'
@@ -74,16 +79,23 @@ def sync_deletions(event)
 
   sister_formats = FORMAT_GROUPS.find { |group| group.include?(deleted_file.extname) }
 
+  # Not something xferase put there (e.g., an Immich .xmp sidecar): leave it be.
+  # (Carrying on would raise on `.product(nil)` and take down the daemon.)
+  return if sister_formats.nil?
+
   related_files  = [deleted_file, sister_file]
     .product(sister_formats)
     .map { |file, ext| file.sub_ext(ext) }
     .select(&:file?)
 
-  # (Why mv to tmpdir first? Why not rm straight away?
-  # Because rm would recursively trigger this inotify callback.)
+  # These deletions re-trigger this callback once per file, which is harmless:
+  # callbacks run one at a time, so by then every related file is gone,
+  # and the `select(&:file?)` above leaves nothing to delete.
+  # (This used to mv them to Dir.tmpdir first, to hide the deletion from inotify.
+  # But that only works when Dir.tmpdir is on the same filesystem;
+  # otherwise, mv copies then unlinks, which triggers the callback anyway.)
   related_files.each { |f| Xferase.logger.info("deleting #{f.realpath}") }
-  FileUtils.mv(related_files, Dir.tmpdir)
-  FileUtils.rm(related_files.map { |f| File.join(Dir.tmpdir, f.basename) })
+  FileUtils.rm(related_files)
 end
 
 # Resume from interruption/failure ---------------------------------------------
